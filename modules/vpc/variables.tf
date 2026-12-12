@@ -1,3 +1,8 @@
+variable "cluster_name" {
+  description = "Name of the EKS cluster (used for subnet discovery tags)"
+  type        = string
+}
+
 variable "vpc_cidr_block" {
   description = "CIDR block for the VPC"
   type        = string

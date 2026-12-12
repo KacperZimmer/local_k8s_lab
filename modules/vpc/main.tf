@@ -30,7 +30,8 @@ resource "aws_subnet" "public_subnet_1" {
   map_public_ip_on_launch = true
 
   tags = {
-    Name = "public-subnet-1"
+    Name                     = "public-subnet-1"
+    "kubernetes.io/role/elb" = "1"
   }
 }
 
@@ -41,7 +42,9 @@ resource "aws_subnet" "private_subnet_1" {
   availability_zone = var.availability_zone_1
 
   tags = {
-    Name = "private-subnet-1"
+    Name                              = "private-subnet-1"
+    "kubernetes.io/role/internal-elb" = "1"
+    "karpenter.sh/discovery"          = var.cluster_name
   }
 }
 
@@ -112,6 +115,7 @@ resource "aws_subnet" "private_subnet_2" {
   tags = {
     Name                              = "private-subnet-2"
     "kubernetes.io/role/internal-elb" = "1"
+    "karpenter.sh/discovery"          = var.cluster_name
   }
 }
 

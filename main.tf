@@ -9,6 +9,7 @@ terraform {
 module "vpc" {
   source = "./modules/vpc"
 
+  cluster_name                = var.cluster_name
   vpc_cidr_block              = var.vpc_cidr_block
   availability_zone_1         = var.availability_zone_1
   availability_zone_2         = var.availability_zone_2
