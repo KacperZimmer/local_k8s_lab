@@ -30,7 +30,7 @@ variable "node_group_name" {
 variable "instance_types" {
   description = "List of EC2 instance types for the node group"
   type        = list(string)
-  default     = ["t3.micro"]
+  default     = ["t3.medium"]
 }
 
 variable "desired_size" {

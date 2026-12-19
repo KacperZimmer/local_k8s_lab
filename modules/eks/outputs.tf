@@ -8,6 +8,8 @@ output "cluster_name" {
   value       = aws_eks_cluster.cluster01.name
 }
 
+
+
 output "cluster_endpoint" {
   description = "The endpoint for the EKS cluster API server"
   value       = aws_eks_cluster.cluster01.endpoint
