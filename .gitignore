@@ -1,7 +1,6 @@
 .venv
 .idea
-.terraform.lock.hcl
-.terraform
-terraform.tfstate
-.terraform.tfstate.lock.info
-terraform.tfstate.backup
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/.terraform.tfstate.lock.info

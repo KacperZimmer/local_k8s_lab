@@ -80,28 +80,3 @@ resource "aws_eks_node_group" "node_group" {
     aws_iam_role_policy_attachment.eks_worker_policies
   ]
 }
-
-
-resource "helm_release" "argocd" {
-  name             = "argocd"
-  repository       = "https://argoproj.github.io/argo-helm"
-  chart            = "argo-cd"
-  version          = "10.20.12"
-  namespace        = "argocd"
-  create_namespace = true
-
-  set = [
-    {
-      name  = "server.service.type"
-      value = "ClusterIP"
-    },
-    {
-      name  = "server.ingress.enabled"
-      value = "false"
-    }
-  ]
-
-
-
-  depends_on = [aws_eks_node_group.node_group]
-}

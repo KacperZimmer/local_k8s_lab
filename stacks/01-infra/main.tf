@@ -1,17 +1,5 @@
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "6.36.0"
-    }
-    kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = "3.0.1"
-    }
-  }
-}
 module "vpc" {
-  source = "./modules/vpc"
+  source = "../../modules/vpc"
 
   cluster_name                = var.cluster_name
   vpc_cidr_block              = var.vpc_cidr_block
@@ -24,7 +12,7 @@ module "vpc" {
 }
 
 module "eks" {
-  source = "./modules/eks"
+  source = "../../modules/eks"
 
   cluster_name    = var.cluster_name
   subnet_list     = module.vpc.private_subnet_ids

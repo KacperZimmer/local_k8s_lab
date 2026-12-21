@@ -1,12 +1,10 @@
 # EKS Cluster Infrastructure
 
-Terraform codebase for provisioning a high-availability Amazon EKS (Elastic Kubernetes Service) cluster on AWS across multiple Availability Zones, including dedicated VPC networking and routing.
+Terraform codebase for provisioning a high-availability Amazon EKS (Elastic Kubernetes Service) cluster on AWS using a **layered architecture** that separates AWS infrastructure from in-cluster Kubernetes/Helm add-ons.
 
 ---
 
 ## Infrastructure Architecture Diagram
-
-The diagram below illustrates the current infrastructure architecture defined across the VPC and EKS modules:
 
 ```mermaid
 flowchart TD
@@ -44,7 +42,7 @@ flowchart TD
 
             subgraph EKSControlPlane["Amazon EKS Control Plane (dev-01)"]
                 EKSCluster["EKS Cluster: dev-01"]
-                IAMRole["IAM Role: eks-cluster-role\nPolicy: AmazonEKSClusterPolicy"]
+                IAMRole["IAM Role: dev-01-cluster-role\nPolicy: AmazonEKSClusterPolicy"]
                 IAMRole --> EKSCluster
             end
 
@@ -70,34 +68,18 @@ flowchart TD
 
 ---
 
-## Architecture Overview
+## Layered Architecture
 
-### 1. Networking (`modules/vpc`)
-- **VPC**: `10.0.0.0/16` with DNS support and DNS hostnames enabled.
-- **Multi-AZ Deployment**: Deployed across 2 Availability Zones (`eu-central-1a` and `eu-central-1b`) for high availability and Kubernetes fault tolerance.
-- **Public Subnets**:
-  - `public-subnet-1` (`10.0.1.0/24`) in `eu-central-1a`
-  - `public-subnet-2` (`10.0.3.0/24`) in `eu-central-1b` (tagged with `kubernetes.io/role/elb = 1`)
-  - Auto-assign public IP enabled for ingress resources.
-- **Private Subnets**:
-  - `private-subnet-1` (`10.0.2.0/24`) in `eu-central-1a`
-  - `private-subnet-2` (`10.0.4.0/24`) in `eu-central-1b` (tagged with `kubernetes.io/role/internal-elb = 1`)
-- **Routing & Gateways**:
-  - **Internet Gateway (`main-igw`)**: Connects public subnets to the internet.
-  - **NAT Gateways (`nat-gw-1`, `nat-gw-2`)**: One dedicated NAT Gateway per AZ with an Elastic IP to allow private subnets outbound egress while maintaining high availability.
-  - **Route Tables**:
-    - 1 shared Public Route Table routing `0.0.0.0/0` to the Internet Gateway.
-    - 2 independent Private Route Tables routing `0.0.0.0/0` to each respective AZ's NAT Gateway.
+The repository separates **reusable modules** (`modules/`) from **independent root stacks** (`stacks/`), each with its own Terraform state:
 
-### 2. Kubernetes Cluster (`modules/eks`)
-- **EKS Cluster**: Configurable cluster name (defaults to `dev-01`).
-- **Control Plane IAM Role**: `eks-cluster-role` with `sts:AssumeRole` trusted for `eks.amazonaws.com` and policy attachment `AmazonEKSClusterPolicy`.
-- **Worker Node Group**: `aws_eks_node_group` running on configurable instance types (default `t3.micro`) with auto-scaling configuration (`desired_size`, `max_size`, `min_size`).
-- **Worker Nodes IAM Role**: `eks-worker-role` with `sts:AssumeRole` trusted for `ec2.amazonaws.com` and policies:
-  - `AmazonEKSWorkerNodePolicy`
-  - `AmazonEKS_CNI_Policy`
-  - `AmazonEC2ContainerRegistryReadOnly`
-- **Subnet Association**: Connected across private subnets for secure node execution and high-availability master communication.
+1. **Layer 1 — `stacks/01-infra`** (AWS provider only)
+   - Invokes `modules/vpc` and `modules/eks`.
+   - Provisions the VPC, subnets, NAT Gateways, routing, IAM roles, EKS control plane, and managed node group.
+2. **Layer 2 — `stacks/02-addons`** (AWS + Kubernetes + Helm providers)
+   - Looks up the already-created EKS cluster via `data "aws_eks_cluster"`.
+   - Invokes `modules/addons` to install cluster add-ons (currently Argo CD via Helm).
+
+Keeping these layers in separate states avoids configuring `kubernetes`/`helm` providers from a cluster created in the same apply/destroy lifecycle.
 
 ---
 
@@ -105,20 +87,37 @@ flowchart TD
 
 ```text
 .
-├── main.tf                 # Root module invoking VPC and EKS child modules
-├── variables.tf            # Input variable declarations
-├── outputs.tf              # Root outputs (VPC ID, Subnets, EKS Cluster)
-├── provider.tf             # AWS Provider configuration
-├── dev_values.tfvars       # Environment variables for dev
-└── modules/
-    ├── vpc/                # VPC, subnets, NAT Gateways, routing
+├── modules/
+│   ├── vpc/                    # VPC, subnets, NAT Gateways, routing
+│   │   ├── main.tf
+│   │   ├── variables.tf
+│   │   ├── outputs.tf
+│   │   └── versions.tf
+│   ├── eks/                    # EKS cluster, node group, and IAM roles
+│   │   ├── main.tf
+│   │   ├── variables.tf
+│   │   ├── outputs.tf
+│   │   └── versions.tf
+│   └── addons/                 # In-cluster Helm/Kubernetes add-ons (Argo CD)
+│       ├── main.tf
+│       ├── variables.tf
+│       ├── outputs.tf
+│       └── versions.tf
+└── stacks/
+    ├── 01-infra/               # Layer 1: AWS infrastructure (VPC + EKS)
     │   ├── main.tf
+    │   ├── provider.tf
     │   ├── variables.tf
-    │   └── outputs.tf
-    └── eks/                # EKS cluster, node groups, and IAM roles
+    │   ├── outputs.tf
+    │   ├── versions.tf
+    │   └── dev_values.tfvars
+    └── 02-addons/              # Layer 2: Kubernetes & Helm add-ons
         ├── main.tf
+        ├── provider.tf
         ├── variables.tf
-        └── outputs.tf
+        ├── outputs.tf
+        ├── versions.tf
+        └── dev_values.tfvars
 ```
 
 ---
@@ -126,21 +125,37 @@ flowchart TD
 ## Deployment Instructions
 
 ### Prerequisites
-- [Terraform](https://www.terraform.io/) >= 1.0
+- [Terraform](https://www.terraform.io/) >= 1.5
 - [AWS CLI](https://aws.amazon.com/cli/) configured with appropriate AWS credentials
 
-### Steps
-1. **Initialize Terraform**:
+### Apply (Layer 1 → Layer 2)
+
+1. **Provision AWS Infrastructure (`01-infra`)**:
    ```bash
+   cd stacks/01-infra
    terraform init
-   ```
-
-2. **Validate & Plan**:
-   ```bash
    terraform plan -var-file="dev_values.tfvars"
+   terraform apply -var-file="dev_values.tfvars"
    ```
 
-3. **Apply Configuration**:
+2. **Install Cluster Add-ons (`02-addons`)**:
    ```bash
+   cd ../02-addons
+   terraform init
+   terraform plan -var-file="dev_values.tfvars"
    terraform apply -var-file="dev_values.tfvars"
+   ```
+
+### Destroy (Reverse Order: Layer 2 → Layer 1)
+
+1. **Remove Cluster Add-ons first**:
+   ```bash
+   cd stacks/02-addons
+   terraform destroy -var-file="dev_values.tfvars"
+   ```
+
+2. **Destroy AWS Infrastructure**:
+   ```bash
+   cd ../01-infra
+   terraform destroy -var-file="dev_values.tfvars"
    ```
